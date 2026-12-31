@@ -1,19 +1,43 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { PROJECTS, type Project } from "@/lib/projects";
+import ProjectModal from "@/components/ProjectModal";
 
 interface ScrollSequenceProps {
-  /** Folder in /public containing the numbered frames */
+  /** Folder in /public containing desktop 16:9 frames */
   folderPath?: string;
-  /** Filename prefix before the zero-padded frame number */
+  /** Desktop filename prefix before zero-padded frame number */
   filePrefix?: string;
-  /** File extension (without dot) */
+  /** Desktop file extension (without dot) */
   extension?: string;
-  /** Total number of frames available in the folder */
+  /** Total number of desktop frames available in folderPath */
   totalFrames?: number;
-  /** Zero-padding width (e.g. 3 -> 001, 002 ... 096) */
+  /** Desktop zero-padding width (e.g. 3 -> 001 ... 096) */
   padLength?: number;
-  /** Background color matching the frame edges for seamless blending */
+
+  /** Folder in /public containing dedicated mobile 9:16 portrait frames */
+  mobileFolderPath?: string;
+  /** Mobile filename prefix before zero-padded frame number */
+  mobileFilePrefix?: string;
+  /** Mobile file extension (without dot) */
+  mobileExtension?: string;
+  /** First mobile frame index to start from (skips blank white intro frames) */
+  mobileStartFrame?: number;
+  /** Last unique mobile frame index to use (skips duplicate static tail) */
+  mobileTotalFrames?: number;
+  /** Mobile zero-padding width (e.g. 4 -> 0001 ... 0535) */
+  mobilePadLength?: number;
+  /**
+   * Step interval for sampling mobile frames:
+   * - 5 = ~108 frames (~3.5 MB) — fast loading & buttery smooth
+   * - 4 = ~135 frames (~4.4 MB) — extra smooth on fast connections
+   * - 3 = ~179 frames (~5.9 MB) — ultra dense
+   */
+  mobileFrameStep?: number;
+
+  /** Background color matching frame edges for seamless blending */
   backgroundColor?: string;
   /**
    * Height of the tall scroll container on desktop (controls scrub speed).
@@ -22,7 +46,8 @@ interface ScrollSequenceProps {
    */
   containerHeight?: string;
   /**
-   * Shorter scroll container on mobile (< 768px) so thumb-scrolling feels effortless.
+   * Height of the tall scroll container on mobile (< 768px).
+   * Sized generously so every scene in the 9:16 story plays smoothly.
    */
   mobileContainerHeight?: string;
   /**
@@ -41,9 +66,16 @@ export default function ScrollSequence({
   extension = "jpg",
   totalFrames = 96,
   padLength = 3,
+  mobileFolderPath = "/frames-mobile",
+  mobileFilePrefix = "frame_",
+  mobileExtension = "webp",
+  mobileStartFrame = 30,
+  mobileTotalFrames = 535,
+  mobilePadLength = 4,
+  mobileFrameStep = 5,
   backgroundColor = FRAME_DEFAULT_BG,
   containerHeight = "400vh",
-  mobileContainerHeight = "180svh",
+  mobileContainerHeight = "420svh",
   smoothing = 0.14,
 }: ScrollSequenceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -59,40 +91,71 @@ export default function ScrollSequence({
   const lastRenderedFrameRef = useRef(-1);
   // Track requestAnimationFrame loop ID for clean teardown
   const rafIdRef = useRef<number | null>(null);
-  // Store active frame count (96 on desktop, ~49 on mobile including final frame)
+  // Store active loaded frame count
   const frameCountRef = useRef(0);
 
   const [loadProgress, setLoadProgress] = useState(0);
   const [isReady, setIsReady] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const [isMobile, setIsMobile] = useState(false);
+  // Initialize as null so we detect the exact viewport before preloading a single byte
+  const [isMobile, setIsMobile] = useState<boolean | null>(null);
+  const [activeModalProject, setActiveModalProject] = useState<Project | null>(null);
 
+  // Detect mobile (< 768px) & reduced motion, and react cleanly if viewport crosses 768px
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const prefersReduced = mediaQuery.matches;
-    setReducedMotion(prefersReduced);
+    const mobileQuery = window.matchMedia("(max-width: 767px)");
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    // Mobile optimization: under 768px, load every 2nd frame to cut memory & bandwidth in half
-    const mobileViewport = window.innerWidth < 768;
-    setIsMobile(mobileViewport);
+    setIsMobile(mobileQuery.matches);
+    setReducedMotion(motionQuery.matches);
 
-    // Build the list of frame URLs to preload
+    const onMobileChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+    };
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      setReducedMotion(e.matches);
+    };
+
+    mobileQuery.addEventListener("change", onMobileChange);
+    motionQuery.addEventListener("change", onMotionChange);
+
+    return () => {
+      mobileQuery.removeEventListener("change", onMobileChange);
+      motionQuery.removeEventListener("change", onMotionChange);
+    };
+  }, []);
+
+  // Preload ONLY the matching sequence (mobile 9:16 WebP OR desktop 16:9 JPG)
+  useEffect(() => {
+    if (isMobile === null) return;
+
+    setIsReady(false);
+    setLoadProgress(0);
+    lastRenderedFrameRef.current = -1;
+
+    const activeFolder = isMobile ? mobileFolderPath : folderPath;
+    const activePrefix = isMobile ? mobileFilePrefix : filePrefix;
+    const activeExt = isMobile ? mobileExtension : extension;
+    const activeStart = isMobile ? Math.max(1, mobileStartFrame) : 1;
+    const activeTotal = isMobile ? mobileTotalFrames : totalFrames;
+    const activePad = isMobile ? mobilePadLength : padLength;
+    const activeStep = isMobile ? Math.max(1, mobileFrameStep) : 1;
+
+    const makeUrl = (frameNumber: number) =>
+      `${activeFolder}/${activePrefix}${String(frameNumber).padStart(activePad, "0")}.${activeExt}`;
+
+    // Build list of frame URLs to preload
     const frameUrls: string[] = [];
-    if (prefersReduced) {
+    if (reducedMotion) {
       // Reduced motion: load only a single static hero frame
-      frameUrls.push(
-        `${folderPath}/${filePrefix}${String(1).padStart(padLength, "0")}.${extension}`
-      );
+      frameUrls.push(makeUrl(activeStart));
     } else {
-      const step = mobileViewport ? 2 : 1;
-      for (let i = 1; i <= totalFrames; i += step) {
-        frameUrls.push(
-          `${folderPath}/${filePrefix}${String(i).padStart(padLength, "0")}.${extension}`
-        );
+      for (let i = activeStart; i <= activeTotal; i += activeStep) {
+        frameUrls.push(makeUrl(i));
       }
-      // Ensure the final frame is always included for a clean ending state
-      const lastUrl = `${folderPath}/${filePrefix}${String(totalFrames).padStart(padLength, "0")}.${extension}`;
+      // Guarantee the final frame (ending CTA on mobile / full exploded view on desktop) is included
+      const lastUrl = makeUrl(activeTotal);
       if (frameUrls[frameUrls.length - 1] !== lastUrl) {
         frameUrls.push(lastUrl);
       }
@@ -104,7 +167,7 @@ export default function ScrollSequence({
     let cancelled = false;
     let loadedCount = 0;
 
-    // Preload EVERY frame before starting the animation
+    // Preload in parallel so every frame is ready before the animation starts
     const preloadPromises = frameUrls.map(
       (url, idx) =>
         new Promise<void>((resolve) => {
@@ -134,13 +197,29 @@ export default function ScrollSequence({
 
     return () => {
       cancelled = true;
-      // Release image references cleanly on unmount to free mobile RAM
+      // Release image references cleanly when switching sequences or unmounting
       imagesRef.current = [];
     };
-  }, [folderPath, filePrefix, extension, totalFrames, padLength]);
+  }, [
+    isMobile,
+    reducedMotion,
+    folderPath,
+    filePrefix,
+    extension,
+    totalFrames,
+    padLength,
+    mobileFolderPath,
+    mobileFilePrefix,
+    mobileExtension,
+    mobileStartFrame,
+    mobileTotalFrames,
+    mobilePadLength,
+    mobileFrameStep,
+  ]);
 
+  // Canvas drawing, resize handling & scroll-linked rAF loop
   useEffect(() => {
-    if (!isReady) return;
+    if (!isReady || isMobile === null) return;
 
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -165,18 +244,19 @@ export default function ScrollSequence({
       const displayWidth = canvas.width / dpr;
       const displayHeight = canvas.height / dpr;
 
-      // Clear with the exact studio white of the image corners for a seamless edge
+      // Clear with the exact studio white of the frame corners for a seamless edge
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = backgroundColor;
       ctx.fillRect(0, 0, displayWidth, displayHeight);
 
-      // Keep aspect ratio using a smart "contain" fit so no exploded hardware part is cropped
+      // Preserve aspect ratio:
+      // - Mobile 9:16 frames use full-height "contain" so baked-in headlines & CTAs never crop
+      // - Desktop 16:9 frames use centered "contain" with subtle breathing room for exploded parts
       const imgAspect = img.naturalWidth / img.naturalHeight;
       const canvasAspect = displayWidth / displayHeight;
+      const fitScale = isMobile ? 1 : 0.94;
 
-      const isMobileCanvas = displayWidth < 768;
-      const fitScale = isMobileCanvas ? 1 : 0.94;
       let drawWidth: number;
       let drawHeight: number;
 
@@ -189,11 +269,7 @@ export default function ScrollSequence({
       }
 
       const offsetX = (displayWidth - drawWidth) / 2;
-      // On mobile portrait, anchor the laptop cleanly under the header
-      // so the rich hero copy & CTAs fill the lower half with zero dead white space
-      const offsetY = isMobileCanvas
-        ? Math.max(76, (displayHeight * 0.56 - drawHeight) / 2 + 24)
-        : (displayHeight - drawHeight) / 2;
+      const offsetY = (displayHeight - drawHeight) / 2;
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
@@ -201,7 +277,7 @@ export default function ScrollSequence({
       ctx.restore();
     };
 
-    // Track last viewport width so mobile address-bar height jitter doesn't force wasteful resets
+    // Track last viewport size so mobile URL-bar height jitter doesn't trigger wasteful resets
     let lastResizeWidth = 0;
     let lastResizeHeight = 0;
 
@@ -229,10 +305,6 @@ export default function ScrollSequence({
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
 
-      // Keep mobile flag synced on resize/orientation change
-      setIsMobile(width < 768);
-
-      // Force a crisp repaint of the current frame after resizing
       const frameToDraw = reducedMotion
         ? 0
         : Math.max(
@@ -302,7 +374,7 @@ export default function ScrollSequence({
       const diff = target - current;
 
       // Slightly snappier damping on touch/mobile screens for crisp thumb responsiveness
-      const activeSmoothing = window.innerWidth < 768 ? Math.max(smoothing, 0.22) : smoothing;
+      const activeSmoothing = isMobile ? Math.max(smoothing, 0.2) : smoothing;
 
       // Apply silky exponential damping; snap cleanly when within 0.01 frames
       if (Math.abs(diff) > 0.01) {
@@ -322,7 +394,7 @@ export default function ScrollSequence({
         lastRenderedFrameRef.current = nextFrameIndex;
         drawFrame(nextFrameIndex);
 
-        // Update caption overlay progress lightly (quantized to ~1% steps)
+        // Update minimal progress state (quantized to ~1% steps)
         const normalized =
           maxFrameIndex > 0 ? nextFrameIndex / maxFrameIndex : 0;
         const bucket = Math.round(normalized * 100);
@@ -337,7 +409,6 @@ export default function ScrollSequence({
 
     const onResize = () => resizeCanvas(false);
     const onOrientationChange = () => {
-      // Allow mobile browser rotation layout to settle before forcing resize
       window.setTimeout(() => resizeCanvas(true), 120);
     };
 
@@ -359,9 +430,9 @@ export default function ScrollSequence({
         window.cancelAnimationFrame(rafIdRef.current);
       }
     };
-  }, [isReady, reducedMotion, backgroundColor, smoothing]);
+  }, [isReady, isMobile, reducedMotion, backgroundColor, smoothing]);
 
-  // Compute soft opacity curves for the minimal editorial captions
+  // Desktop caption opacity curves (mobile frames already contain their own designed typography)
   const introOpacity = reducedMotion
     ? 1
     : Math.max(0, Math.min(1, 1 - (scrollProgress - 0.12) / 0.14));
@@ -374,10 +445,23 @@ export default function ScrollSequence({
     ? 0
     : Math.max(0, Math.min(1, (scrollProgress - 0.72) / 0.16));
 
+  // Mobile swipe cue fades out cleanly as soon as the user begins scrolling
+  const mobileCueOpacity = reducedMotion
+    ? 0
+    : Math.max(0, Math.min(1, 1 - scrollProgress / 0.08));
+
+  // Find which featured project is currently zoomed in during the mobile scroll story
+  const activeMobileProject =
+    !reducedMotion && isMobile
+      ? PROJECTS.find(
+          (p) =>
+            scrollProgress >= p.mobileScrollRange[0] &&
+            scrollProgress <= p.mobileScrollRange[1]
+        ) ?? null
+      : null;
+
   const activeHeight = reducedMotion
-    ? isMobile
-      ? "auto"
-      : "100svh"
+    ? "100svh"
     : isMobile
       ? mobileContainerHeight
       : containerHeight;
@@ -393,7 +477,7 @@ export default function ScrollSequence({
       className="relative w-full"
       aria-label="Interactive scroll-linked product showcase"
     >
-      {/* Sticky full-screen stage on all devices so there is never an empty white gap */}
+      {/* Sticky full-screen stage (100svh prevents iOS/Android URL-bar layout jumps) */}
       <div
         ref={stageRef}
         className="sticky top-0 h-[100svh] w-full overflow-hidden flex items-center justify-center touch-pan-y"
@@ -427,7 +511,11 @@ export default function ScrollSequence({
                 Preparing experience
               </p>
               <p className="font-mono text-[11px] text-slate-400">
-                Preloading {isMobile ? "mobile (49)" : "HD (96)"} frames
+                {isMobile === null
+                  ? "Detecting screen"
+                  : isMobile
+                    ? `Loading mobile sequence`
+                    : `Loading HD sequence`}
               </p>
             </div>
             <div className="h-[2px] w-44 sm:w-48 overflow-hidden rounded-full bg-slate-100">
@@ -439,77 +527,68 @@ export default function ScrollSequence({
           </div>
         </div>
 
-        {/* Subtle Hero Caption Overlay (respects iOS safe-area bottom inset) */}
-        {isReady && (
+        {isReady && isMobile && (
           <>
-            {/* Mobile Hero Copy & Actions (fills lower half of mobile viewport cleanly) */}
-            <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-center md:hidden">
-              <div className="w-full max-w-sm rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-[0_8px_30px_rgba(15,23,42,0.06)] backdrop-blur-md">
-                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-600">
-                  Full Stack Developer
-                </p>
-                <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900">
-                  Hey, I&apos;m Umesh
-                </h2>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Building fast, scalable MERN &amp; Next.js applications engineered for real-world impact.
-                </p>
+            {/* Interactive clickable hotspot + sleek action pill when a project card is zoomed */}
+            {activeMobileProject && (
+              <>
+                {/* Invisible hit zone directly over the zoomed project card */}
+                <button
+                  type="button"
+                  onClick={() => setActiveModalProject(activeMobileProject)}
+                  aria-label={`View ${activeMobileProject.title} case study`}
+                  className="absolute inset-x-[4%] top-[30%] bottom-[26%] z-10 cursor-pointer rounded-3xl bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                />
 
-                {/* Quick stats strip */}
-                <div className="mt-4 grid grid-cols-3 gap-2 border-y border-slate-100 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">10+</p>
-                    <p className="text-[10px] text-slate-500">Projects</p>
-                  </div>
-                  <div className="border-x border-slate-100">
-                    <p className="text-sm font-semibold text-slate-900">3,000+</p>
-                    <p className="text-[10px] text-slate-500">Leads</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">100%</p>
-                    <p className="text-[10px] text-slate-500">Delivery</p>
-                  </div>
-                </div>
-
-                {/* Primary CTAs */}
-                <div className="mt-4 grid grid-cols-2 gap-2.5">
-                  <a
-                    href="#projects"
-                    className="inline-flex items-center justify-center rounded-full bg-slate-900 px-4 py-2.5 text-xs font-medium text-white transition-transform active:scale-95"
+                {/* Crisp floating action pill directly beneath the zoomed project card */}
+                <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center px-5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+                  <button
+                    type="button"
+                    onClick={() => setActiveModalProject(activeMobileProject)}
+                    className="group inline-flex items-center gap-2.5 rounded-full bg-slate-900/95 px-5 py-3 text-xs font-medium text-white shadow-[0_12px_32px_rgba(15,23,42,0.35)] ring-1 ring-white/15 backdrop-blur-md transition-all active:scale-95 hover:bg-indigo-600"
                   >
-                    View Projects
-                  </a>
-                  <a
-                    href="#contact"
-                    className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-800 transition-transform active:scale-95"
-                  >
-                    Hire Me
-                  </a>
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse-soft" />
+                    <span>Explore {activeMobileProject.title}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                  </button>
                 </div>
+              </>
+            )}
 
-                {/* Scroll progress bar */}
-                {!reducedMotion && (
-                  <div className="mt-4 flex items-center gap-2.5">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-slate-400">
-                      Scroll
-                    </span>
-                    <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-100"
-                        style={{ width: `${Math.max(4, scrollProgress * 100)}%` }}
-                      />
-                    </div>
-                    <span className="font-mono text-[9px] text-slate-500">
-                      {Math.round(scrollProgress * 100)}%
-                    </span>
-                  </div>
-                )}
+            {/* Minimal Swipe Cue — fades away immediately on scroll so mobile artwork stays unobstructed */}
+            {!reducedMotion && (
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 pb-[max(2rem,env(safe-area-inset-bottom))] transition-opacity duration-200"
+                style={{ opacity: mobileCueOpacity }}
+              >
+                <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/85 px-3.5 py-1.5 shadow-sm backdrop-blur-md">
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-pulse-soft" />
+                  <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-600">
+                    Scroll to explore
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
 
+            {/* Razor-thin bottom safe-area scroll progress bar */}
+            {!reducedMotion && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+                <div className="h-[3px] w-24 overflow-hidden rounded-full bg-slate-200/70 backdrop-blur-sm">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-100"
+                    style={{ width: `${Math.max(4, scrollProgress * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {isReady && isMobile === false && (
+          <>
             {/* Desktop Intro overlay */}
             <div
-              className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-0 flex-col items-center justify-center gap-2.5 px-6 pb-10 text-center transition-opacity duration-200"
+              className="pointer-events-none flex absolute inset-x-0 bottom-0 flex-col items-center justify-center gap-2.5 px-6 pb-10 text-center transition-opacity duration-200"
               style={{ opacity: introOpacity }}
             >
               <p className="text-xs font-medium uppercase tracking-[0.22em] text-indigo-600/90">
@@ -530,7 +609,7 @@ export default function ScrollSequence({
 
             {/* Desktop Mid-sequence exploded view overlay */}
             <div
-              className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-0 flex-col items-center justify-center px-5 pb-12 text-center transition-opacity duration-200"
+              className="pointer-events-none flex absolute inset-x-0 bottom-0 flex-col items-center justify-center px-5 pb-12 text-center transition-opacity duration-200"
               style={{
                 opacity: midOpacity,
                 transform: `translateY(${(1 - midOpacity) * 10}px)`,
@@ -546,7 +625,7 @@ export default function ScrollSequence({
 
             {/* Desktop End-sequence fully exploded overlay */}
             <div
-              className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-0 flex-col items-center justify-center gap-2 px-5 pb-12 text-center transition-opacity duration-200"
+              className="pointer-events-none flex absolute inset-x-0 bottom-0 flex-col items-center justify-center gap-2 px-5 pb-12 text-center transition-opacity duration-200"
               style={{
                 opacity: endOpacity,
                 transform: `translateY(${(1 - endOpacity) * 10}px)`,
@@ -565,7 +644,7 @@ export default function ScrollSequence({
 
             {/* Desktop Frame Progress Rail on right edge */}
             {!reducedMotion && (
-              <div className="pointer-events-none absolute right-5 top-1/2 z-10 hidden -translate-y-1/2 flex-col items-center gap-2 md:flex opacity-75">
+              <div className="pointer-events-none absolute right-5 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-2 opacity-75">
                 <span className="font-mono text-[10px] text-slate-400">
                   {String(Math.round(scrollProgress * totalFrames)).padStart(
                     2,
@@ -586,6 +665,14 @@ export default function ScrollSequence({
           </>
         )}
       </div>
+
+      {/* Professional Case Study Modal opened by tapping any zoomed mobile project card */}
+      <ProjectModal
+        project={activeModalProject}
+        projects={PROJECTS}
+        onClose={() => setActiveModalProject(null)}
+        onSelect={(p) => setActiveModalProject(p)}
+      />
     </section>
   );
 }

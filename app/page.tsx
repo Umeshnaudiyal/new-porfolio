@@ -1,5 +1,6 @@
 import AnimatedHeader from "@/components/AnimatedHeader";
 import ScrollSequence from "@/components/ScrollSequence";
+import ProjectsSection from "@/components/ProjectsSection";
 import {
   ArrowUpRight,
   Code2,
@@ -19,36 +20,6 @@ const STATS = [
   { value: "1+", label: "Year Experience", icon: Rocket },
   { value: "3,000+", label: "Leads Managed", icon: Database },
   { value: "100%", label: "Project Delivery", icon: ShieldCheck },
-];
-
-const PROJECTS = [
-  {
-    tag: "SaaS · CRM",
-    title: "PulseCRM Lead Engine",
-    description:
-      "End-to-end CRM platform managing 3,000+ leads with automated follow-ups, role-based dashboards, and real-time analytics pipelines.",
-    stack: ["Next.js", "Node.js", "MongoDB", "Express"],
-    accent: "from-indigo-500/10 via-violet-500/5 to-transparent",
-    highlight: "3,000+ active leads",
-  },
-  {
-    tag: "Full Stack · E-Commerce",
-    title: "CatalogFlow Commerce",
-    description:
-      "High-speed storefront and inventory portal engineered with optimistic UI updates, server actions, and secure checkout orchestration.",
-    stack: ["React", "TypeScript", "PostgreSQL", "Tailwind"],
-    accent: "from-sky-500/10 via-indigo-500/5 to-transparent",
-    highlight: "Sub-second LCP",
-  },
-  {
-    tag: "Automation · Platform",
-    title: "AddressCore Suite",
-    description:
-      "Smart directory and client onboarding portal with bulk validation, RESTful webhooks, and exportable compliance reports.",
-    stack: ["Express", "Node.js", "React", "Redis"],
-    accent: "from-violet-500/10 via-fuchsia-500/5 to-transparent",
-    highlight: "99.9% uptime",
-  },
 ];
 
 const SKILLS = [
@@ -82,16 +53,23 @@ export default function HomePage() {
       <AnimatedHeader />
 
       <main>
-        {/* Scroll-linked HTML Canvas Image Sequence (400vh sticky Apple-style showcase) */}
+        {/* Scroll-linked HTML Canvas Image Sequence (16:9 desktop + 9:16 mobile WebP story) */}
         <ScrollSequence
           folderPath="/frames"
           filePrefix="ezgif-frame-"
           extension="jpg"
           totalFrames={96}
           padLength={3}
+          mobileFolderPath="/frames-mobile"
+          mobileFilePrefix="frame_"
+          mobileExtension="webp"
+          mobileStartFrame={30}
+          mobileTotalFrames={535}
+          mobilePadLength={4}
+          mobileFrameStep={5}
           backgroundColor="#fefefe"
           containerHeight="400vh"
-          mobileContainerHeight="180svh"
+          mobileContainerHeight="420svh"
           smoothing={0.14}
         />
 
@@ -150,76 +128,8 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Featured Projects Section */}
-        <section id="projects" className="bg-[#f8f9fc] py-16 sm:py-24 lg:py-32">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="space-y-3">
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-indigo-600">
-                  Selected Work
-                </p>
-                <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900">
-                  Featured Projects
-                </h2>
-              </div>
-              <p className="max-w-sm text-sm text-slate-600">
-                Real-world products built for reliability, clean UX, and
-                measurable business outcomes.
-              </p>
-            </div>
-
-            <div className="mt-12 grid gap-6 md:grid-cols-3">
-              {PROJECTS.map((project) => (
-                <article
-                  key={project.title}
-                  className="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-7 transition-all duration-300 hover:-translate-y-1.5 hover:border-indigo-200 hover:shadow-[0_20px_50px_rgba(15,23,42,0.08)]"
-                >
-                  <div
-                    className={`pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b ${project.accent} opacity-80`}
-                  />
-
-                  <div className="relative space-y-5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-indigo-600">
-                        {project.tag}
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-1 font-mono text-[10px] font-medium text-slate-600">
-                        {project.highlight}
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <h3 className="text-xl font-semibold tracking-tight text-slate-900 group-hover:text-indigo-700 transition-colors">
-                        {project.title}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-slate-600">
-                        {project.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="relative mt-8 space-y-5">
-                    <div className="flex flex-wrap gap-1.5">
-                      {project.stack.map((tech) => (
-                        <span
-                          key={tech}
-                          className="rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600"
-                        >
-                          {tech}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900 transition-colors group-hover:text-indigo-600">
-                      <span>Case Study</span>
-                      <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
+        {/* Interactive Clickable Featured Projects Section */}
+        <ProjectsSection />
 
         {/* Architecture & Skills Section */}
         <section id="skills" className="bg-white py-24 sm:py-32">
