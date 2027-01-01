@@ -73,15 +73,15 @@ export default function AnimatedHeader() {
       <header
         className={`fixed inset-x-0 top-0 z-40 flex justify-center px-3 sm:px-6 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] animate-header-in ${
           scrolled
-            ? "pt-[max(0.75rem,env(safe-area-inset-top))]"
-            : "pt-[max(1rem,env(safe-area-inset-top))]"
+            ? "pt-[max(0.5rem,env(safe-area-inset-top))]"
+            : "pt-[max(0.65rem,env(safe-area-inset-top))]"
         }`}
       >
         <div
           className={`flex w-full items-center justify-between transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             scrolled
-              ? "max-w-3xl rounded-full border border-slate-200/80 bg-white/80 px-4 py-2 shadow-[0_8px_32px_rgba(15,23,42,0.08)] backdrop-blur-xl"
-              : "max-w-6xl rounded-full border border-transparent bg-white/55 px-4 py-2.5 backdrop-blur-md"
+              ? "max-w-3xl rounded-full border border-slate-200/80 bg-white/90 px-3.5 sm:px-4 py-1.5 sm:py-2 shadow-[0_8px_32px_rgba(15,23,42,0.08)] backdrop-blur-xl"
+              : "max-w-6xl rounded-full border border-slate-200/60 md:border-transparent bg-white/90 md:bg-white/55 px-3.5 sm:px-4 py-1.5 sm:py-2.5 shadow-sm md:shadow-none backdrop-blur-md"
           }`}
         >
           {/* Brand mark */}

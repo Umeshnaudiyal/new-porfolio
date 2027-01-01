@@ -69,7 +69,7 @@ export default function HomePage() {
           mobileFrameStep={5}
           backgroundColor="#fefefe"
           containerHeight="400vh"
-          mobileContainerHeight="420svh"
+          mobileContainerHeight="620svh"
           smoothing={0.14}
         />
 

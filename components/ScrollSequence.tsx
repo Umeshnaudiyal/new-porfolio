@@ -75,7 +75,7 @@ export default function ScrollSequence({
   mobileFrameStep = 5,
   backgroundColor = FRAME_DEFAULT_BG,
   containerHeight = "400vh",
-  mobileContainerHeight = "420svh",
+  mobileContainerHeight = "620svh",
   smoothing = 0.14,
 }: ScrollSequenceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -250,18 +250,24 @@ export default function ScrollSequence({
       ctx.fillStyle = backgroundColor;
       ctx.fillRect(0, 0, displayWidth, displayHeight);
 
-      // Preserve aspect ratio:
-      // - Mobile 9:16 frames use full-height "contain" so baked-in headlines & CTAs never crop
-      // - Desktop 16:9 frames use centered "contain" with subtle breathing room for exploded parts
+      // Preserve aspect ratio & reserve clean top space under the mobile floating header
+      // so baked-in headlines ("Hey, I'm Umesh", "Featured projects", etc.) NEVER hide under it.
+      const mobileTopInset = isMobile ? 64 : 0;
+      const mobileBottomInset = isMobile ? 16 : 0;
+      const availableHeight = Math.max(
+        1,
+        displayHeight - mobileTopInset - mobileBottomInset
+      );
+
       const imgAspect = img.naturalWidth / img.naturalHeight;
-      const canvasAspect = displayWidth / displayHeight;
+      const canvasAspect = displayWidth / availableHeight;
       const fitScale = isMobile ? 1 : 0.94;
 
       let drawWidth: number;
       let drawHeight: number;
 
       if (canvasAspect > imgAspect) {
-        drawHeight = displayHeight * fitScale;
+        drawHeight = availableHeight * fitScale;
         drawWidth = drawHeight * imgAspect;
       } else {
         drawWidth = displayWidth * fitScale;
@@ -269,7 +275,9 @@ export default function ScrollSequence({
       }
 
       const offsetX = (displayWidth - drawWidth) / 2;
-      const offsetY = (displayHeight - drawHeight) / 2;
+      const offsetY = isMobile
+        ? mobileTopInset + (availableHeight - drawHeight) / 2
+        : (displayHeight - drawHeight) / 2;
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
@@ -373,8 +381,8 @@ export default function ScrollSequence({
       const current = currentFrameRef.current;
       const diff = target - current;
 
-      // Slightly snappier damping on touch/mobile screens for crisp thumb responsiveness
-      const activeSmoothing = isMobile ? Math.max(smoothing, 0.2) : smoothing;
+      // Smooth, weighted damping on mobile so scenes glide gently without rushing past cards
+      const activeSmoothing = isMobile ? Math.min(smoothing, 0.12) : smoothing;
 
       // Apply silky exponential damping; snap cleanly when within 0.01 frames
       if (Math.abs(diff) > 0.01) {
@@ -460,6 +468,13 @@ export default function ScrollSequence({
         ) ?? null
       : null;
 
+  // Detect the stacked 4-card "Featured projects — Real products" overview screen
+  const isMobileStackScreen =
+    !reducedMotion &&
+    isMobile &&
+    scrollProgress >= 0.305 &&
+    scrollProgress <= 0.385;
+
   const activeHeight = reducedMotion
     ? "100svh"
     : isMobile
@@ -477,10 +492,10 @@ export default function ScrollSequence({
       className="relative w-full"
       aria-label="Interactive scroll-linked product showcase"
     >
-      {/* Sticky full-screen stage (100svh prevents iOS/Android URL-bar layout jumps) */}
+      {/* Sticky full-screen stage (100dvh locks tightly to mobile viewport with zero extra bottom gap) */}
       <div
         ref={stageRef}
-        className="sticky top-0 h-[100svh] w-full overflow-hidden flex items-center justify-center touch-pan-y"
+        className="sticky top-0 h-[100dvh] w-full overflow-hidden flex items-center justify-center touch-pan-y"
         style={{ backgroundColor }}
       >
         {/* Main HTML Canvas — all frames are painted here, zero <img> tags */}
@@ -529,6 +544,48 @@ export default function ScrollSequence({
 
         {isReady && isMobile && (
           <>
+            {/* Interactive clickable zones for the stacked 4-card "Featured projects" screen */}
+            {isMobileStackScreen && (
+              <>
+                <div className="pointer-events-none absolute inset-x-0 top-[64px] bottom-[16px] z-10 flex items-center justify-center">
+                  <div className="relative h-full max-w-full aspect-[9/16]">
+                    {[
+                      { id: "collegeforum", top: "17.5%" },
+                      { id: "dsom-crm", top: "32.8%" },
+                      { id: "educationmasters", top: "48%" },
+                      { id: "vedantyogkulam", top: "63.2%" },
+                    ].map(({ id, top }) => {
+                      const proj = PROJECTS.find((p) => p.id === id);
+                      if (!proj) return null;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setActiveModalProject(proj)}
+                          aria-label={`View ${proj.title} details`}
+                          style={{
+                            top,
+                            height: "14.5%",
+                            left: "18%",
+                            width: "64%",
+                          }}
+                          className="pointer-events-auto absolute cursor-pointer rounded-2xl bg-transparent transition-all active:scale-[0.98] active:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Subtle hint pill letting visitors know all 4 cards are tappable */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-4 py-2 text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-md">
+                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-pulse-soft" />
+                    <span>Tap any project to explore</span>
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* Interactive clickable hotspot + sleek action pill when a project card is zoomed */}
             {activeMobileProject && (
               <>
@@ -558,10 +615,10 @@ export default function ScrollSequence({
             {/* Minimal Swipe Cue — fades away immediately on scroll so mobile artwork stays unobstructed */}
             {!reducedMotion && (
               <div
-                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 pb-[max(2rem,env(safe-area-inset-bottom))] transition-opacity duration-200"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1 pb-[max(1.5rem,env(safe-area-inset-bottom))] transition-opacity duration-200"
                 style={{ opacity: mobileCueOpacity }}
               >
-                <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/85 px-3.5 py-1.5 shadow-sm backdrop-blur-md">
+                <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-3.5 py-1.5 shadow-sm backdrop-blur-md">
                   <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-pulse-soft" />
                   <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-600">
                     Scroll to explore
@@ -572,7 +629,7 @@ export default function ScrollSequence({
 
             {/* Razor-thin bottom safe-area scroll progress bar */}
             {!reducedMotion && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[max(0.45rem,env(safe-area-inset-bottom))]">
                 <div className="h-[3px] w-24 overflow-hidden rounded-full bg-slate-200/70 backdrop-blur-sm">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-100"
